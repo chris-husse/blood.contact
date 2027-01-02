@@ -26,8 +26,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          # With the commit before: `main`, for a pull request.
-          fetch-depth: 2
       - uses: ./.github/actions/setup
         with:
           compiler: 'false'
@@ -35,8 +33,7 @@ jobs:
       - run: python3 -I .github/ci/test_ci.py
       - id: jobs
         run: |
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          jobs=$(python3 -I .github/ci/jobs.py <<< "$changed")
+          jobs=$(python3 -I .github/ci/jobs.py)
           echo "jobs=$jobs" | tee -a "$GITHUB_OUTPUT"
   compiler:
     runs-on: ubuntu-24.04
@@ -100,24 +97,9 @@ jobs:
           include-hidden-files: true
           retention-days: 7
           overwrite: true
-  # The other install command on the page. `example: start` runs the one for Linux.
-  windows:
-    name: install on Windows
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
-          $env:RELEASE = python -I landing_page/tools/facts.py release
-          Set-Location $env:RUNNER_TEMP
-          & "$env:GITHUB_WORKSPACE/examples/start/install.ps1"
   all-green:
     name: all green
-    needs: [list, compiler, run, windows]
+    needs: [list, compiler, run]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

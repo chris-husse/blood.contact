@@ -17,7 +17,7 @@ pub struct MapRow {
 }
 
 pub struct MapState {
-    pub rows: Vec<MapRow>, pub tab: u32, pub query: str, pub spot: TabSpot, pub reduced: bool, pub muted: bool, pub raf_on: bool,
+    pub rows: Vec<MapRow>, pub tab: u32, pub query: str, pub spot: TabSpot, pub reduced: bool, pub raf_on: bool,
 }
 
 pub fn map_rows() -> Vec<MapRow> {
@@ -37,7 +37,7 @@ pub fn map_rows() -> Vec<MapRow> {
 }
 
 pub fn map_new(_init: str) -> MapState {
-    MapState { rows: map_rows(), tab: 0u32, query: "", spot: TabSpot.new(0u32), reduced: false, muted: false, raf_on: false }
+    MapState { rows: map_rows(), tab: 0u32, query: "", spot: TabSpot.new(0u32), reduced: false, raf_on: false }
 }
 
 pub fn map_init(mut s: MapState, mut cmds: web.Cmds<MapMsg>) {

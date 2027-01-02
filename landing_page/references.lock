@@ -5,7 +5,6 @@
 reference = "examples/borrowing/bridge/src/lib.rs#longer"
 used_in = ["landing_page/app/ex_borrowing.blood"]
 code = '''
-#[cfg_attr(blood, blood::visible)]
 pub fn longer<'a>(x: &'a str, y: &'a str) -> &'a str {
     if x.len() >= y.len() { x } else { y }
 }
@@ -39,7 +38,7 @@ let label = if late {
 
 v.text("a Rust function returns the longer text, and copies nothing. ")
 '''
-why = "The function compares len() and returns x or y itself, a &'a str like its arguments: so it is the longer text, one of the two, and no copy."
+why = "It returns the longer of two texts as a &'a str, so a borrow of one of them without a copy: the section now begins at the signature, and the text speaks of nothing else."
 
 [[reference]]
 reference = "examples/borrowing/expected/move-too-soon-swapped.txt"
@@ -244,6 +243,43 @@ if flip {
 why = "sun is the first argument here, so x, and orbit is y; orbit is still the longer one, so best is a view of y with 5 bytes."
 
 [[reference]]
+reference = "examples/crates/package.blood#named"
+used_in = ["landing_page/builder/main.blood"]
+code = '''
+Package {
+    name: "crates"
+    src: "src"
+    entry: "crates.main"
+    ffi: Ffi { rust: Rust { crates: [
+        Crate { name: "regex", version: "1" }
+    ] } }
+}
+'''
+text = '''
+v.h2 { v => v.text("import a crate") }
+v.p { v => v.text("name it in package.blood. its name is the namespace.") }
+'''
+why = "The package names regex by its name and version, and nothing else of Rust."
+
+[[reference]]
+reference = "examples/crates/src/main.blood#used"
+used_in = ["landing_page/builder/main.blood"]
+code = '''
+fn endings(text: str) -> Vec<str> needs { regex.Rust } fails { regex.Error } {
+    let re = regex.Regex.new(r"\w+ing\b")?
+    let found: Vec<str> = []
+    for m in re.find_iter(text) { found.push(m.as_str().to_owned()) }
+    re.release()
+    found
+}
+'''
+text = '''
+v.h2 { v => v.text("import a crate") }
+v.p { v => v.text("name it in package.blood. its name is the namespace.") }
+'''
+why = "All that is of the crate is behind its name: regex.Rust, regex.Error and regex.Regex."
+
+[[reference]]
 reference = "examples/serde/expected/arthur.txt"
 used_in = ["landing_page/app/ex_derives.blood"]
 code = '''
@@ -377,7 +413,7 @@ why = "The struct of Blood derives std.Serde and not a format, so the other form
 reference = "examples/start/commands.sh#install"
 used_in = ["landing_page/app/ex_hero.blood"]
 code = '''
-curl -fsSL https://github.com/chris-husse-official/blood-rustc/releases/download/$RELEASE/install.sh | sh
+curl -fsSL https://github.com/chris-husse-official/blood.contact/releases/download/$RELEASE/install.sh | sh
 '''
 text = '''
 v.strong { v => v.text("early.") }
@@ -385,13 +421,13 @@ v.text(" this is a fork of the Blood compiler. it stands beside your official Bl
 
 v.text("linux")
 '''
-why = "It runs the install.sh of a release of blood-rustc, the fork, which installs for Linux x86_64 into ~/.blood-rust and so beside an official Blood in ~/.blood."
+why = "It runs the install.sh of a release of this repository, which installs the fork's compiler for Linux x86_64 into ~/.blood-rust and so beside an official Blood in ~/.blood. The sentence about crates is out again."
 
 [[reference]]
 reference = "examples/start/install.ps1#install"
 used_in = ["landing_page/app/ex_hero.blood"]
 code = '''
-irm https://github.com/chris-husse-official/blood-rustc/releases/download/$RELEASE/install.ps1 | iex
+irm https://github.com/chris-husse-official/blood.contact/releases/download/$RELEASE/install.ps1 | iex
 '''
 text = '''
 v.strong { v => v.text("early.") }
@@ -399,7 +435,7 @@ v.text(" this is a fork of the Blood compiler. it stands beside your official Bl
 
 v.text("windows")
 '''
-why = "irm and iex are PowerShell, and the install.ps1 of that release of the fork takes a folder of its own, Programs\\Blood-rust, so an official Blood stays as it is."
+why = "irm and iex are PowerShell, and the install.ps1 of that release takes a folder of its own, Programs\\Blood-rust, so an official Blood stays as it is. The sentence about crates is out again."
 
 [[reference]]
 reference = "rust/bridge/src/calls/given.rs#countdown"

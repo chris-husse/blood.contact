@@ -33,7 +33,6 @@ pub struct BorrowState {
     pub visible: bool
     pub hidden: bool
     pub reduced: bool
-    pub muted: bool
     pub raf_live: bool
     pub kawaii: bool
     pub dancing: bool
@@ -892,7 +891,6 @@ priv fn borrow_select_tab(mut s: BorrowState, i: u32, mut cmds: web.Cmds<BorrowM
     let direct = s.reduced || !s.visible
     if direct { s.q.snap(qt) } else { let _ = s.q.set(qt) }
     let _ = s.spot.select(next, direct)
-    sfx_tab(1.0, s.kawaii, s.muted || s.reduced, mut cmds)
     if s.visible && !s.hidden { borrow_paint(mut s, mut cmds) }
     borrow_kick(mut s, mut cmds)
     true
@@ -911,7 +909,7 @@ pub fn borrow_new(init: str) -> BorrowState {
         spot: TabSpot.new(tab),
         w: 873.0, h: 244.0,
         plates_dirty: true, stars_dirty: true,
-        visible: true, hidden: false, reduced: false, muted: false,
+        visible: true, hidden: false, reduced: false,
         raf_live: false,
         kawaii: false, dancing: false, dance: DanceClock.new(), df: kw_rest_frame(),
         chant: 0u8, chant_bar: 0i32,
@@ -943,7 +941,6 @@ pub fn borrow_on(mut s: BorrowState, move msg: BorrowMsg, ev: web.Event, mut cmd
             s.flip = !s.flip
             let goal = borrow_p_goal(s)
             if s.reduced || !s.visible { s.p.snap(goal) } else { let _ = s.p.set(goal) }
-            sfx_ui(SFX_TICK, s.kawaii, s.muted || s.reduced, mut cmds)
             if s.visible && !s.hidden { borrow_paint(mut s, mut cmds) }
             borrow_kick(mut s, mut cmds)
             true
@@ -1049,7 +1046,6 @@ pub fn borrow_notify(mut s: BorrowState, kind: u32, req_id: u32, payload: str, m
     }
     if kind == web.HOST_CUSTOM.to_u32() {
         let bm = web.BroadcastMsg.parse(payload)
-        if bm.topic == "mute" { s.muted = bm.data == "1"; return false }
         if bm.topic == "kawaii" {
             let on: bool = bm.data == "1"
             if on == s.kawaii { return false }

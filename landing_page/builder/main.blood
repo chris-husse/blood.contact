@@ -115,7 +115,7 @@ priv fn contact_bands(mut v: web.View<web.NoMsg>) {
         } }
     }
     v.section { v => v.id("crates"); v.class("bs-band")
-        contact_rail("${bl_app.CRATE_COUNT} crates so far", "the crates that our suites use.", mut v)
+        contact_rail("${bl_app.CRATE_COUNT} crates so far", "the crates that our tests import.", mut v)
         v.div { v => v.class("bs-body bs-explain")
             v.ul { v => v.class("crates"); for name in bl_app.CRATES { v.li { v => v.text(name) } } }
             v.p { v => v.class("after"); v.span { v => v.class("bs-stamp"); v.text("${contact_count(bl_app.TESTS_PASS)} of ${contact_count(bl_app.TESTS_ALL)}") }; v.text(" of the crates' own tests pass from Blood, in the ${bl_app.PORTED} crates whose tests we have translated.") }
@@ -161,7 +161,27 @@ priv fn map_page(css_url: str, page_wasm: str, canonical: str) -> web.Document {
     d
 }
 
-priv const MAP_LOCKUP: str = "<a class=\"bs-lockup\" href=\"/\" aria-label=\"Blood Contact, home\" style=\"--bs-lockup-caps:7.81\"><svg class=\"bs-lockup-drop\" viewBox=\"354 297.48 316 450.54\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M 494.75 307.36 A 20 20 0 0 1 529.25 307.36 L 648.24 510 A 158 158 0 1 1 375.76 510 Z\"/></svg><span class=\"bs-lockup-mark\"><svg class=\"bs-lockup-word\" viewBox=\"16.27 0 2398 347.19\" style=\"aspect-ratio:2398 / 347.19\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><text x=\"0\" y=\"347.19\" textLength=\"1000\" lengthAdjust=\"spacingAndGlyphs\" font-size=\"404\" fill=\"currentColor\">BLOOD</text><text x=\"1070\" y=\"347.19\" textLength=\"1356\" lengthAdjust=\"spacingAndGlyphs\" font-size=\"404\" fill=\"#f2eee8\">CONTACT</text></svg></span></a>"
+priv const MAP_LOCKUP: str = "<a class=\"bs-lockup\" href=\"/\" aria-label=\"Blood Contact, home\" style=\"--bs-lockup-caps:8.2\"><svg class=\"bs-lockup-drop\" viewBox=\"2 3 59.75 55\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M43 7C49 18 60 27 60 39a17 17 0 0 1-34 0C26 27 37 18 43 7Z\" fill=\"none\" stroke=\"#f2eee8\" stroke-width=\"3.5\"/><path d=\"M21 3C28 15 40 26 40 39a19 19 0 0 1-38 0C2 26 14 15 21 3Z\"/></svg><span class=\"bs-lockup-mark\"><svg class=\"bs-lockup-word\" viewBox=\"16.27 0 2398 347.19\" style=\"aspect-ratio:2398 / 347.19\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><text x=\"0\" y=\"347.19\" textLength=\"1000\" lengthAdjust=\"spacingAndGlyphs\" font-size=\"404\" fill=\"currentColor\">BLOOD</text><text x=\"1070\" y=\"347.19\" textLength=\"1356\" lengthAdjust=\"spacingAndGlyphs\" font-size=\"404\" fill=\"#f2eee8\">CONTACT</text></svg></span></a>"
+
+priv const FILE_TABS: str = "<input type=\"radio\" name=\"file\" id=\"file-package\" checked><label for=\"file-package\">package.blood</label><input type=\"radio\" name=\"file\" id=\"file-main\"><label for=\"file-main\">main.blood</label>"
+
+/// What importing a crate looks like: the two files, one at a time.
+priv fn import_band(mut v: web.View<web.NoMsg>) {
+    v.section { v => v.id("import"); v.class("bs-band")
+        v.div { v => v.class("bs-rail")
+            // beside: examples/crates/package.blood#named
+            // beside: examples/crates/src/main.blood#used
+            v.h2 { v => v.text("import a crate") }
+            v.p { v => v.text("name it in package.blood. its name is the namespace.") }
+            // beside: end
+        }
+        v.div { v => v.class("bs-body bs-explain files")
+            v.raw_html(web.SafeHtml.raw_trusted(FILE_TABS.clone()))
+            v.div { v => v.class("home-source"); bl_app.code_rows("examples/crates/package.blood#named", "", mut v) }
+            v.div { v => v.class("home-source"); bl_app.code_rows("examples/crates/src/main.blood#used", "", mut v) }
+        }
+    }
+}
 
 /// The drawing of the feature map, as a way to its page.
 priv fn map_band(mut v: web.View<web.NoMsg>) {
@@ -187,6 +207,7 @@ priv fn map_band(mut v: web.View<web.NoMsg>) {
 priv fn site_home_islands(page_wasm: str, mut v: web.View<web.NoMsg>) {
     v.island_of<web.NoMsg, bl_app.HeroState, bl_app.HeroMsg>(site_spec("hero", page_wasm, .Load), bl_app.hero_new, bl_app.hero_draw)
     v.island_of<web.NoMsg, bl_app.GearState, bl_app.GearMsg>(site_spec("gear", page_wasm, .Load), bl_app.gear_new, bl_app.gear_draw)
+    import_band(mut v)
     map_band(mut v)
     v.island_of<web.NoMsg, bl_app.BenchState, bl_app.BenchMsg>(site_spec("bench", page_wasm, .Load), bl_app.bench_new, bl_app.bench_draw)
     v.island_of<web.NoMsg, bl_app.LiveState, bl_app.LiveMsg>(site_spec("live", page_wasm, .Visible), bl_app.live_new, bl_app.live_draw)
@@ -199,7 +220,6 @@ priv fn home_page(
     css_url: str,
     canvas2d_url: str,
     gpu_url: str,
-    audio_url: str,
     page_wasm: str,
     canonical: str,
 ) -> web.Document {
@@ -239,7 +259,6 @@ priv fn home_page(
     h.view_transitions = false
     h.module_script(canvas2d_url)
     h.module_script(gpu_url)
-    h.module_script(audio_url)
     let d = web.Document.from_view(move h, v)
     d.body_style = "margin:0;background:#090909"
     d
@@ -309,12 +328,11 @@ priv fn site_run_build() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio 
     let css_url = site.add_asset("site.css", "target/site.css")?
     let canvas2d_url = site.add_asset("blood-canvas2d.js", "blood-web/js/blood-canvas2d.min.js")?
     let gpu_url = site.add_asset("blood-gpu.js", "blood-web/js/blood-gpu.min.js")?
-    let audio_url = site.add_asset("blood-audio.js", "blood-web/js/blood-audio.min.js")?
     let page_url = site.add_asset("page.wasm", "target/page.wasm")?
-    site.add_page("/", home_page(css_url.clone(), canvas2d_url, gpu_url, audio_url, page_url.clone(), site.canonical("/")))
+    site.add_page("/", home_page(css_url.clone(), canvas2d_url, gpu_url, page_url.clone(), site.canonical("/")))
     site.add_page("/feature-map.html", map_page(css_url.clone(), page_url, site.canonical("/feature-map.html")))
     site.add_page("/404.html", not_found_page(args[1]))
-    site.add_raw("llms.txt", "# blood.contact\n\nUse Rust crates as if they were packages of Blood. Needs a fork of the Blood compiler: https://github.com/chris-husse-official/blood-rustc\n")
+    site.add_raw("llms.txt", "# blood.contact\n\nUse Rust crates as if they were packages of Blood. Needs a fork of the Blood compiler: https://github.com/chris-husse-official/blood.contact/releases\n\nA crate from crates.io is named in package.blood, and nobody writes Rust for it. Crates have only run on Linux x86-64 so far. An example: https://github.com/chris-husse-official/blood.contact/tree/main/examples/crates\n")
     let rep = site.build()?
     std.sys.Stdio.write_out(rep.format_table())?
     true

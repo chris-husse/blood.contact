@@ -359,10 +359,8 @@ example name how="test": _tools
         # A reader has the compiler as `blood`, and the website puts the tag of the linked release for $RELEASE.
         mkdir -p "$out/bin"; ln -sfn "{{blood_path}}" "$out/bin/blood"
         release=$(python3 -I "{{root}}/landing_page/tools/facts.py" release)
-        typed() { mkdir "$homes/$1"; (cd "$homes/$1" && HOME=$PWD PATH="$out/bin:$PATH" RELEASE=$release RELEASE_TEST=$2 bash -euo pipefail "$dir/commands.sh" < /dev/null); }
-        typed here "" || fail "commands.sh"
-        # Once more with that release, downloaded as the website says. The pipeline does this for `start`.
-        if [[ ${RELEASE_TEST:-} == 1 ]]; then typed released 1 || fail "commands.sh with the release $release"; fi
+        typed() { mkdir "$homes/$1"; (cd "$homes/$1" && HOME=$PWD PATH="$out/bin:$PATH" RELEASE=$release bash -euo pipefail "$dir/commands.sh" < /dev/null); }
+        typed here || fail "commands.sh"
     fi
     if [[ $how == test ]]; then (files) | diff "$out/before" - || fail "it has changed its own files"; fi
     echo "example $name: ok"

@@ -1,0 +1,284 @@
+# Every merge to `main` makes a release and the website, tests both, and then waits for an approval: the job `approve`. Nothing is
+# public before. To release: open the run, "Review deployments", `release`, approve. What is never approved does no harm: the next
+# merge has all of it, and takes its place. A release is the compiler of blood-fork/ and the Rust tools of the same commit of `main`.
+# The approval is the environment `release` in the settings of the repository. Without a reviewer there, nothing is published.
+# A pull request that changes how releases are made runs all of it but the publishing.
+# When a job after the approval has failed: mend the cause and run the failed jobs again, or approve the next merge.
+name: release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release.yml', '.github/release/**', '.github/ci/release.sh']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      fork: ${{ steps.plan.outputs.fork }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: git submodule update --init blood-fork
+      # The number is that of the run, after the two releases that the fork had made. One that is not approved leaves a gap.
+      - id: plan
+        run: |
+          set -euo pipefail
+          version=$(. blood-fork/.github/release/lib.sh; compiler_version blood-fork)
+          url=$(git config -f .gitmodules submodule.blood-fork.url)
+          fork=${url#https://github.com/}
+          {
+            echo "tag=v$version-rust.$((GITHUB_RUN_NUMBER + 2))"
+            echo "fork=${fork%.git}"
+            echo "commit=$(git rev-parse HEAD:blood-fork)"
+          } | tee -a "$GITHUB_OUTPUT"
+  linux-x86_64:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: ${{ needs.plan.outputs.fork }}
+          ref: ${{ needs.plan.outputs.commit }}
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends clang lld llvm libclang-rt-dev binutils file
+          .github/release/seed.sh linux-x86_64
+          tools/prepare-almalinux8-sysroot.sh "$RUNNER_TEMP/sysroot"
+          mkdir "$RUNNER_TEMP/prev" && touch "$RUNNER_TEMP/prev/none"
+      - name: Build
+        run: tools/build-linux-compiler-release.sh "$RUNNER_TEMP/seed/blood" "$RUNNER_TEMP/sysroot" "$RUNNER_TEMP/dist"
+        env: { BLOOD_JOBS: 4, BLOOD_RELEASE_LTO: thin, BLOOD_PREV_SIGS_DIR: '${{ runner.temp }}/prev' }
+      - name: Try it
+        run: tools/smoke-linux-compiler-release.sh --compile-run "$RUNNER_TEMP"/dist/blood-*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: linux-x86_64, path: '${{ runner.temp }}/dist/blood-*', compression-level: 0, if-no-files-found: error, retention-days: 7 }
+  rust-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: git submodule update --init blood-fork
+      - run: rustup toolchain install --no-self-update
+      - run: .github/release/rust-tools.sh "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: rust-tools, path: '${{ runner.temp }}/dist/rust-tools-*', compression-level: 0, if-no-files-found: error, retention-days: 7 }
+  windows-x86_64:
+    needs: plan
+    runs-on: windows-2025
+    timeout-minutes: 180
+    defaults: { run: { shell: pwsh } }
+    # Any x86-64 processor, as in Blood's own release for Windows.
+    env: { BLOOD_CPU: x86-64, BLOOD_STD_STORE: 0, BLOOD_OBJ_CACHE: 0, NO_COLOR: 1 }
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+          git config --global core.symlinks false
+      # Its scripts take the workspace for the root of the compiler.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: ${{ needs.plan.outputs.fork }}
+          ref: ${{ needs.plan.outputs.commit }}
+      - name: Tools
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($p in $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, 'C:\blood-ci-tools') {
+            New-Item -ItemType Directory -Force $p | Out-Null
+            try { Add-MpPreference -ExclusionPath $p } catch { Write-Warning "$p is scanned: $_" }
+          }
+          # The linker and the libraries of Visual Studio
+          $vs = & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          $before = $env:PATH -split ';'
+          Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+          $env:PATH -split ';' | Where-Object { $_ -and $_ -notin $before } | Out-File $env:GITHUB_PATH -Append
+          foreach ($v in 'INCLUDE', 'LIB', 'LIBPATH', 'WindowsSdkDir', 'WindowsSDKVersion', 'VCToolsInstallDir') {
+            "$v=$([Environment]::GetEnvironmentVariable($v))" | Out-File $env:GITHUB_ENV -Append
+          }
+          # The LLVM that Blood's own release uses
+          $own = Get-Content -Raw .github/workflows/windows.yml
+          $pin = { param($name) if ($own -notmatch "(?m)^  ${name}: `"(.+)`"") { throw "windows.yml has no $name" }; $Matches[1] }
+          $llvm = 'C:\blood-ci-tools\llvm'; $file = Join-Path $env:RUNNER_TEMP 'llvm.tar.xz'
+          curl.exe -fsSL --retry 3 -o $file "https://github.com/llvm/llvm-project/releases/download/llvmorg-$(& $pin LLVM_VERSION)/$(& $pin LLVM_WIN64_ARCHIVE)"
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (& $pin LLVM_WIN64_SHA256)) { throw 'another LLVM than expected' }
+          New-Item -ItemType Directory $llvm | Out-Null; tar.exe -xf $file --strip-components=1 -C $llvm
+          if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
+          "$llvm\bin" | Out-File $env:GITHUB_PATH -Append
+          "BLOOD_LLVM_DLL=$llvm\bin\LLVM-C.dll", "BLOOD_LIBLLVM=$llvm\bin\LLVM-C.dll" | Out-File $env:GITHUB_ENV -Append
+          # The official Blood that builds this one
+          $env:GITHUB_REPOSITORY = 'anomalyco/blood'
+          pwsh -NoProfile -File .github/release/seed-windows.ps1 -Mode install
+          if ($LASTEXITCODE -ne 0) { throw 'no official Blood' }
+      - name: Stage
+        shell: bash
+        run: |
+          t=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$t/prev" "$t/bdev/pkg" "$t/bdev/apps"; touch "$t/prev/none"
+          sh tools/stage-bootstrap-ws.sh "$t/ws" "$(cygpath -u "$GITHUB_WORKSPACE")"
+          cp -R std "$t/bdev/std"; cp -R pkg/binfmt pkg/tar "$t/bdev/pkg/"; cp -R apps/bdev "$t/bdev/apps/bdev"
+          echo 'Workspace { members: ["std", "pkg/binfmt", "pkg/tar", "apps/bdev"] }' > "$t/bdev/workspace.blood"
+      - name: Build
+        run: |
+          $ErrorActionPreference = 'Stop'; $t = $env:RUNNER_TEMP; $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location "$t\ws"
+          $env:BLOOD_CACHE_DIR = "$t\db"
+          & $env:B0_BLOOD build blood.drive.main --target x86_64-pc-windows-msvc -o "$t\blood.exe"
+          $env:BLOOD_CACHE_DIR = "$t\std-db"
+          & "$t\blood.exe" build --std-store "$t\std-store"
+          Pop-Location; Push-Location "$t\bdev"
+          $env:BLOOD_CACHE_DIR = "$t\bdev-db"
+          & "$t\blood.exe" build bdev.main -o "$t\bdev.exe"
+          Pop-Location
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$("$RUNNER_TEMP/blood.exe" --json --version | jq -er .version | tr -d '\r'); echo "VERSION=$version" >> "$GITHUB_ENV"
+          sh tools/stage-compiler-share.sh --stage --root "$GITHUB_WORKSPACE" --version "$version" --bdev "$RUNNER_TEMP/bdev.exe" \
+            --share-out "$RUNNER_TEMP/share" --readme-out "$RUNNER_TEMP/README.md" --prev-dir "$RUNNER_TEMP/prev"
+          pwsh -NoProfile -File tools/install/package-windows.ps1 -Version "$version" -BloodExe "$RUNNER_TEMP/blood.exe" -BdevExe "$RUNNER_TEMP/bdev.exe" \
+            -StdStoreDir "$RUNNER_TEMP/std-store" -ReadmePath "$RUNNER_TEMP/README.md" -ShareDir "$RUNNER_TEMP/share" -OutDir "$RUNNER_TEMP/dist"
+      - name: Try it
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; $t = $env:RUNNER_TEMP
+          foreach ($v in 'BLOOD_STD_STORE', 'BLOOD_CPU', 'BLOOD_OBJ_CACHE') { Remove-Item "Env:$v" }
+          pwsh -NoProfile -File tools/install/install.ps1 -Version $env:VERSION -ArchivePath "$t\dist\blood-$($env:VERSION)-windows-x86_64.zip" -ChecksumsPath "$t\dist\SHA256SUMS.txt" -InstallRoot "$t\try" -NoPathUpdate -SkipDoctor
+          Set-Location $t; & "$t\try\bin\blood.exe" new hello; Set-Location hello
+          & "$t\try\bin\blood.exe" test; & "$t\try\bin\blood.exe" build hello.main -o hello.exe
+          if ((& .\hello.exe) -ne 'hello from hello') { throw 'another answer' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: windows-x86_64, path: '${{ runner.temp }}/dist/blood-*', compression-level: 0, if-no-files-found: error, retention-days: 7 }
+  # What is published, as it is: the release is installed by the command on the page, and the site is built with it.
+  test:
+    needs: [plan, linux-x86_64, windows-x86_64, rust-tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          compiler: 'false'
+          packages: xvfb libgl1-mesa-dri
+      - run: git submodule update --init blood-fork
+      - run: rustup toolchain install --no-self-update
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: logs/release
+          merge-multiple: true
+      - run: .github/release/pack.sh "$RELEASE" logs/release
+      - run: .github/ci/run.sh .github/ci/release.sh logs/release
+      # As long as an approval can wait.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: logs/release
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: landing_page/dist
+          retention-days: 30
+  approve:
+    needs: [plan, test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    # The next merge that gets this far has all that this one has: it ends the older wait.
+    concurrency:
+      group: release-approval
+      cancel-in-progress: true
+    env:
+      RELEASE: ${{ needs.plan.outputs.tag }}
+    steps:
+      - run: echo "$RELEASE is approved"
+  publish:
+    needs: [plan, approve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+    env:
+      RELEASE: ${{ needs.plan.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: .github/release/may-publish.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: logs/release
+      # It becomes the latest one when it has been installed from where it lies.
+      - run: gh release create "$RELEASE" --target "$GITHUB_SHA" --latest=false --title "$RELEASE" --notes-file logs/release/notes.md logs/release/*
+  install:
+    name: install on ${{ matrix.os }}
+    needs: [plan, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      RELEASE: ${{ needs.plan.outputs.tag }}
+      RELEASE_TEST: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends clang lld
+          cd "$RUNNER_TEMP"
+          bash -euo pipefail "$GITHUB_WORKSPACE/examples/start/commands.sh"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location $env:RUNNER_TEMP
+          & "$env:GITHUB_WORKSPACE/examples/start/install.ps1"
+  site:
+    needs: [plan, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      RELEASE: ${{ needs.plan.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - run: gh release edit "$RELEASE" --latest

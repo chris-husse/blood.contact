@@ -13,7 +13,6 @@ pub struct DerivesState {
     pub visible: bool,
     pub hidden: bool,
     pub reduced: bool,
-    pub muted: bool,
     pub kawaii: bool,
     pub dance: DanceClock,
     pub dancing: bool,
@@ -36,7 +35,7 @@ pub enum DerivesMsg {
 pub fn derives_new(_init: str) -> DerivesState {
     let s = DerivesState {
         crater: 0u32, present: true, pw: 0.0, dpr: 1.0,
-        visible: false, hidden: false, reduced: false, muted: false,
+        visible: false, hidden: false, reduced: false,
         kawaii: false, dance: DanceClock.new(), dancing: false, df: kw_rest_frame(), now: 0.0,
         raf_on: false, needs_paint: true, gl_ready: false, cv_sway: "",
         w_present: WordRoll.new(2u64, 0u32), w_crater: WordRoll.new(3u64, 0u32),
@@ -53,18 +52,17 @@ pub fn derives_init(mut _s: DerivesState, mut cmds: web.Cmds<DerivesMsg>) {
 }
 pub fn derives_on(mut s: DerivesState, move msg: DerivesMsg, ev: web.Event, mut cmds: web.Cmds<DerivesMsg>) -> bool {
     match msg {
-        .Crater(j) => { derives_sound(s, mut cmds); derives_choose_crater(mut s, j, mut cmds) }
+        .Crater(j) => { derives_choose_crater(mut s, j, mut cmds) }
         .CraterKey(j) => {
             let ke = web.KeyEvent.parse(ev.value)
             if ke.key != "Enter" && ke.key != " " { return false }
             cmds.prevent_default()
             derives_choose_crater(mut s, j, mut cmds)
         }
-        .ToggleCrater => { derives_sound(s, mut cmds); s.present = !s.present; derives_wake(mut s, mut cmds); true }
+        .ToggleCrater => { s.present = !s.present; derives_wake(mut s, mut cmds); true }
     }
 }
 priv fn derives_broadcast(mut s: DerivesState, topic: str, data: str, mut cmds: web.Cmds<DerivesMsg>) {
-    if topic == "mute" { s.muted = data == "1" }
     if topic == "kawaii" {
         let on: bool = data == "1"
         if on == s.kawaii { return }
@@ -194,9 +192,6 @@ pub fn derives_draw(s: DerivesState, mut v: web.View<DerivesMsg>) {
             }
         }
     }
-}
-priv fn derives_sound(s: DerivesState, mut cmds: web.Cmds<DerivesMsg>) {
-    sfx_ui(SFX_TICK, s.kawaii, s.muted || s.reduced, mut cmds)
 }
 priv fn derives_sight_shape(color: str, width: str, mut v: web.View<DerivesMsg>) {
     v.svg_el("g") { v =>

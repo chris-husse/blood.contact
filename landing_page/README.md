@@ -5,11 +5,10 @@ the Rust crate `regex` in the browser.
 
 - `./build.sh` builds it into `dist/`, which is not committed. It uses the compiler of `blood-fork/` that the gates use, or
   the one in `BLOOD_COMPILER` and `BLOOD_STD_STORE`.
-- **Publishing:** first push the tag `v<version of Blood>-rust.<n>` to the fork, at the commit that `blood-fork/` has on `main`. Its
-  workflow makes the release, in about 20 minutes. Then a pull request changes the tag in `release.toml`. Its job `release` installs
-  the release, tests the examples and the site with it, and merging publishes the site. Before the release is there, these jobs are red
-  with a 404; run them again. Merge nothing that moves `blood-fork/` in between. Between two releases the live site stays as it is.
-  If publishing has failed: `.github/workflows/pages.yml`, at its top. The install commands on the page come from `examples/start/`, with the tag for `$RELEASE`.
+- **Publishing:** each merge to `main` makes a release and the site with it, and tests both (`.github/workflows/release.yml`). Then the run waits. Open it under
+  Actions, `release`, press "Review deployments" and approve: the release is published, installed on Linux and Windows by the commands on the page, and then
+  the site goes live. What nobody approves stays unpublished, and the next merge has all of it. The live site stays as it is until then.
+  The install commands on the page come from `examples/start/`, with the tag for `$RELEASE`. A site that is built for a test has the tag in `release.toml`.
 - `./test.sh` tests `dist/` in Firefox, served under `/blood.contact/` as on GitHub. It needs Node 22 and a Firefox with
   WebGL2; `FIREFOX_GL` names another one than the one in `PATH`. Without a graphics card Mesa's software renderer draws it, which
   headless Firefox finds only through an X display: on GitHub the test starts an Xvfb, elsewhere `DISPLAY` has to name one. It fails
@@ -36,8 +35,8 @@ and stops, also in the CSS and in the files of `public/` and `fonts/`, which are
 with the reason. For typed text this check is a heuristic: it knows some signs of code (`READS`), catches what somebody types without a thought, and
 lets other code through. That it is silent does not say that a text is free of code.
 
-`tools/facts.py` counts on each build what the page says in numbers: the crates are those that our suites name in their `Cargo.toml`, the tests
-of the crates are the sums of `docs/coverage.md`, and the feature map is `features.toml`. The build stops when one of them cannot be read.
+`tools/facts.py` counts on each build what the page says in numbers: the crates are those that `tests/imports/` and `examples/` import, their tests
+are counted from `ratchet.tests`, and the feature map is `features.toml`, where only what works in an import counts as working. The build stops when one of them cannot be read.
 The lines of "not yet" are in `not-yet.toml`, each with the features of `features.toml` or the words of a file that bear it out: the build stops when these change.
 The speeds are measured and not counted: `speed.toml` has them with their date and commit, and `tools/speed.py` calculates shares, headlines and sentences.
 `just site-speed` measures them anew, on a machine that does nothing else. `test.sh` takes what it expects from `target/facts.json` and `target/code.json`, which the same build writes.

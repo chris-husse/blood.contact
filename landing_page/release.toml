@@ -1,2 +1,2 @@
-# The release of the compiler that the website links: in the install commands, and in the link to the archives.
-tag = "v0.0.28-rust.2"
+# What the page shows in place of a release when it is built to be tested. The site that is published has the tag of its release: .github/workflows/release.yml.
+tag = "v0.0.0-rust.0"

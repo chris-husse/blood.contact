@@ -24,9 +24,17 @@ JOIN = {"impl_arg": "impl", "impl_result": "impl", "where": "alias", "const": "m
 # Notes are written for whoever works on the bridge. A sentence about its files, functions or tests says nothing here.
 INSIDE = re.compile(r"\.(md|toml|rs|blood)\b|\bby_hand\b|\b[Gg]aps?\b|\bbug \d|\b[Nn]o arm|\barm\b|\b[a-z_]+\(\)|[A-Z]+_[A-Z_]+|HOLDS|STAYS|COPIED|\b[Nn]o test|\btests?\b|\bRead from code\b|\bseen in the view\b|\bits rows\b|\b[Ss]tream\b.*\bcross|\bno kinds?\b|\bthe table\b|\btable of\b|\bThe owner\b|\bconformance\b|e2e|^As `?[a-z_.]+`?\.$|^See |\bskipped\b|\brenderer\b|^The mark\b.*\bgrammar|nobody has tried|docs/|\bhere needs\b|\bwas not looked at|not looked at|\b[Dd]river\b|\b[Ww]rapper\b|[Mm]arks? (?:takes?|names?|looks?|would)\b|\bNeither mark|\bpicked by\b|^Refused by marks|^It is not even\b|Leave it out|Code for|No code")
 
+# Words of the Rust that was written by hand for a crate before crates were imported. The page knows imports only.
+BY_HAND = re.compile(r"blood::|\b[Bb]ridges?\b|\b[Mm]ark(?:s|ed)?\b|\b[Ee]xpose[sd]?\b|\bvisible\b|\b(?:with|traits|methods) = \[|keeps_any|tells_types")
+# Features that have such words in features.toml, and are more than that.
+NAMED = {
+    "generics.bound.any.kept": "Box<dyn Any> with a T", "macro.inside": "macro_rules! that makes items", "panic.in_rust": "panic!() in a function",
+    "trait.listed": "any other trait: impl Read for X", "trait.whole": "pub trait Shape",
+}
+
 
 def note(text):
-    parts = [p for p in re.split(r"(?<=[.;])\s+(?=[A-Z`])", text) if not INSIDE.search(p)]
+    parts = [p for p in re.split(r"(?<=[.;])\s+(?=[A-Z`])", text) if not INSIDE.search(p) and not BY_HAND.search(p)]
     out = " ".join(parts).strip()
     return out[:1].upper() + out[1:] + ("" if not out or out[-1] in ".!?" else ".") if out else ""
 
@@ -45,10 +53,12 @@ def made(features: Path) -> tuple[str, dict[str, int]]:
             group = "std" if path.startswith("type.std.") else JOIN.get(top, top)
             status = item.get("status") or ("out" if "out" in item else "head")
             text = note(item.get("why") or item.get("out") or "")
-            needs = item.get("needs")
-            if needs and "block_on" in needs: needs = ""
-            if needs and len(needs) < 60: text = (text + " " if text else "") + "Needs the mark `%s`." % needs.replace("blood::", "")
-            rows[group].append((path, {"yes": "y", "no": "n", "never": "x", "unknown": "u", "out": "o", "head": "h"}[status], item["rust"], text, ", ".join(item.get("crates", [])), "1" if "part_of" in item else "0"))
+            # A crate is imported, and nobody writes Rust for it: what needs more than that is not there yet, and what is about that is no feature.
+            if status == "yes" and (item.get("needs") or item.get("import")):
+                status, text = "no", ""
+            rust = NAMED.get(path, item["rust"])
+            if not BY_HAND.search(rust):
+                rows[group].append((path, {"yes": "y", "no": "n", "never": "x", "unknown": "u", "out": "o", "head": "h"}[status], rust, text, ", ".join(item.get("crates", [])), "1" if "part_of" in item else "0"))
         for key, value in item.items():
             if isinstance(value, dict): walk(path + "." + key if path else key, value)
 

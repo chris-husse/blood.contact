@@ -63,3 +63,8 @@ html[data-no-gl] #gear{display:none}
 @media(max-width:860px){.rd-page .map-bar{grid-template-columns:minmax(0,1fr)}.rd-page .map-rows li{grid-template-columns:minmax(0,1fr)}.rd-page .map-rows [data-is=h] .rust{grid-column:auto}.rd-page .map-rows .part .rust{padding-left:0}.rd-page .map-dots{gap:3px}.rd-page .map-dots span{width:10px;height:10px}}
 
 .rd-page .hero-warning{max-width:86ch}
+
+/* Importing a crate: two files, one at a time. */
+.rd-page .files input{position:absolute;opacity:0}.rd-page .files label{display:inline-block;margin:0 1.6em .5em 0;padding-bottom:.42em;color:#a0a0a0;cursor:pointer;box-shadow:0 1px #505050}
+.rd-page .files label:hover{color:#e4e4e4}.rd-page .files input:checked+label{color:#fff;box-shadow:0 3px var(--bs-red)}.rd-page .files input:focus-visible+label{outline:1px solid var(--bs-red);outline-offset:4px}
+.rd-page .files .home-source{display:none;margin-top:1.1em;padding:1em 1.3em;background:#151311}.rd-page .files #file-package:checked~.home-source:nth-of-type(1),.rd-page .files #file-main:checked~.home-source:nth-of-type(2){display:block}

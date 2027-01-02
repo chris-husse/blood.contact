@@ -400,9 +400,9 @@ An open question of naming: `visible` and `expose` differ in whether a method th
 
 Times of 2027-01-01 in a fresh clone, 16 threads, with a load of 15 to 30 from other work.
 
-**On GitHub** each pull request runs all of it, on machines with 4 cores (`.github/workflows/pull-request.yml`): `just check`, each part of `just verify`, `just port` of each crate, `just example` of each folder in `examples/` and `just site` have a job of their own. About 20 run at once. Most take 2 to 5 min, `datafusion` 13 min, and the compiler 10 min, which is kept until `blood-fork/` or the way it is built changes. A whole run took 16 min without that. An example without a test is an error. `example: start` also installs the release that the website links, by the command on the page.
+**On GitHub** each pull request runs all of it, on machines with 4 cores (`.github/workflows/pull-request.yml`): `just check`, each part of `just verify`, `just port` of each crate, `just example` of each folder in `examples/` and `just site` have a job of their own. About 20 run at once. Most take 2 to 5 min, `datafusion` 13 min, and the compiler 10 min, which is kept until `blood-fork/` or the way it is built changes. A whole run took 16 min without that. An example without a test is an error.
 
-`install on Windows` runs the other command. The website is published when a pull request changes the tag in `landing_page/release.toml`, and only then: [how](../landing_page/README.md).
+A merge to `main` also makes a release and the website, and both are published when somebody approves it: [how](../landing_page/README.md).
 
 - While you work: `just check`. On a crate: `just port <crate>`. Before a merge: a pull request, which runs `just verify` and every crate. A crate that is red there is run here with the command that its job shows.
 - The fork's own tests for the import, 137, in `blood-fork/`, with the new compiler as the host: `BLOOD_STD_STORE=../logs/std-core3 ../logs/blood-core3 test --dev --timeout=120 compiler/rustimport` (2 min). Without the longer time limit some fail on a busy machine.

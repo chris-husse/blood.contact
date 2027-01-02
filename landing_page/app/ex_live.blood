@@ -26,7 +26,6 @@ pub struct LiveState {
     pub answer: str
     pub spot: TabSpot
     pub reduced: bool
-    pub muted: bool
     pub raf_on: bool
 }
 
@@ -41,7 +40,7 @@ pub enum LiveMsg {
 pub fn live_new(_init: str) -> LiveState {
     LiveState {
         tab: 0u32, pattern: LIVE_PATTERNS[0].clone(), text: LIVE_TEXTS[0].clone(), answer: LIVE_FIRST.clone(),
-        spot: TabSpot.new(0u32), reduced: false, muted: false, raf_on: false,
+        spot: TabSpot.new(0u32), reduced: false, raf_on: false,
     }
 }
 
@@ -62,7 +61,6 @@ pub fn live_on(mut s: LiveState, msg: LiveMsg, ev: web.Event, mut cmds: web.Cmds
             s.tab = i
             let reduced = s.reduced
             let _ = s.spot.select(i, reduced)
-            sfx_tab(1.0, false, s.muted || s.reduced, mut cmds)
             live_wake(mut s, mut cmds)
         }
         .Pattern => { s.pattern = ev.value.clone() }
@@ -90,11 +88,6 @@ pub fn live_notify(mut s: LiveState, kind: u32, req_id: u32, payload: str, mut c
         return false
     }
     if kind == web.HOST_MEDIA.to_u32() { s.reduced = payload.trim() == "1"; return false }
-    if kind == web.HOST_CUSTOM.to_u32() {
-        let bm = web.BroadcastMsg.parse(payload)
-        if bm.topic == "mute" { s.muted = bm.data == "1" }
-        return false
-    }
     if kind == web.HOST_RAF.to_u32() {
         s.raf_on = false
         let fe = web.FrameEvent.parse(payload)

@@ -482,7 +482,8 @@ pub fn hero_measure_apply(mut s: HeroState, req_id: u32, payload: str) {
 
 pub fn hero_drop_refresh(mut s: HeroState) {
     if s.drop_rect_ok && s.top_ok {
-        s.drop_x = s.drop_left + s.drop_w * 0.5
+        // The middle of the red drop, which is the left part of the picture.
+        s.drop_x = s.drop_left + s.drop_w * 19.0 / 59.75
         s.drop_y = (s.drop_top - s.hero_top) + 160.0 + s.drop_h * 0.62
         s.drop_ok = true
     } else {

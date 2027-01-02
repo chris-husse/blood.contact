@@ -43,7 +43,7 @@ That is all. A program that changes `text` while a match still borrows from it d
 
 ## What you need
 
-`blood` is the fork's compiler, with `cargo-blood` and `blood-rustc` beside it (or in the folder that `BLOOD_RUST_TOOLS` names). Rust comes through [rustup](https://rustup.rs), in one version, which `blood` never installs itself. If it is missing, the build
+`blood` is the fork's compiler, with `cargo-blood` and `blood-rustc` beside it (or in the folder that `BLOOD_RUST_TOOLS` names), as a [release](https://github.com/chris-husse-official/blood.contact/releases) installs them. Rust comes through [rustup](https://rustup.rs), in one version, which `blood` never installs itself. If it is missing, the build
 says so and prints the command:
 
 ```

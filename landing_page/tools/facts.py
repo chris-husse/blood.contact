@@ -1,17 +1,17 @@
 """What the website says in numbers, made from the repository on each build: crates, tests, the feature map, speed, and the linked release.
 
     python3 -I landing_page/tools/facts.py      writes app/{facts,map,speed}_data.blood, and target/facts.json for test/page.mjs
-    python3 -I landing_page/tools/facts.py release   prints the tag of landing_page/release.toml
+    python3 -I landing_page/tools/facts.py release   prints the tag that the page links
 
-- The crates are those from crates.io that the suites name as direct dependencies: in `<crate>/bridge/Cargo.toml`, in the Cargo.toml of
-  the suites that the justfile has in `own` and `others`, and in `tests/imports/*/package.blood`. Each once, under its real name.
-- The tests are the sums of the table in docs/coverage.md. A test of `port` fails when that file is not what `just coverage` writes.
+- The crates are those that a package of Blood imports by their names, in `tests/imports/*/package.blood` and `examples/*/package.blood`.
+- The tests are those of the crates in tests/imports, by the stage that `ratchet.tests` has for each.
 - The feature map is features.toml: map_data.py.
 - The speeds are calculated from landing_page/speed.toml: speed.py.
-- The release that the page links is the tag in landing_page/release.toml.
+- The release that the page links is `RELEASE`, which .github/workflows/release.yml sets. Any other build has the tag of landing_page/release.toml.
 - The lines of "not yet" are in landing_page/not-yet.toml, each with what bears it out.
 """
 import json
+import os
 import re
 import sys
 import tomllib
@@ -24,8 +24,8 @@ import speed  # noqa: E402
 from colour import tokens  # noqa: E402
 from sections import SiteError  # noqa: E402
 
-COVERAGE = "docs/coverage.md"
 RELEASE = "landing_page/release.toml"
+TAG = r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?"
 NOT_YET = "landing_page/not-yet.toml"
 OUT = ("app/facts_data.blood", "app/map_data.blood", "app/speed_data.blood", "target/facts.json")
 
@@ -42,39 +42,6 @@ def _text(root: Path, name: str) -> str:
         return (root / name).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise SiteError(f"{name}: {getattr(error, 'strerror', None) or error}") from None
-
-
-def _suites(root: Path) -> list[Path]:
-    """The Cargo.toml of each suite."""
-    found = {path for path in root.glob("*/bridge/Cargo.toml") if not path.relative_to(root).parts[0].startswith(".")}
-    # A suite is listed by the name of its crate, which its folder need not have.
-    named = {_toml(root, path).get("package", {}).get("name"): path for path in root.glob("conformance/*/Cargo.toml")}
-    justfile = _text(root, "justfile")
-    for name in ("own", "others"):
-        listed = re.search(rf'^{name} := "\n(.*?)^"$', justfile, re.M | re.S)
-        if not listed:
-            raise SiteError(f"justfile: it has no list `{name}` of suites any more, and the crates on the website are those that the suites use")
-        for line in listed[1].splitlines():
-            suite = (line.split() or [""])[0]
-            if not suite or (root / suite / "bridge/Cargo.toml").is_file():
-                continue
-            if suite not in named:
-                raise SiteError(f"justfile: `{name}` has the suite `{suite}`, and no Cargo.toml in {suite}/bridge/ or conformance/ is of a crate with this name")
-            found.add(named[suite])
-    return sorted(found)
-
-
-def _dependencies(root: Path, path: Path) -> Iterator[str]:
-    """The real names of those from crates.io. Those of tests and build scripts are not what Blood uses."""
-    manifest = _toml(root, path)
-    for table in (manifest, *manifest.get("target", {}).values()):
-        for name, what in table.get("dependencies", {}).items():
-            if isinstance(what, str):
-                yield name
-            elif "workspace" in what:
-                raise SiteError(f"{path.relative_to(root)}: `{name}` is a dependency of the workspace, which landing_page/tools/facts.py cannot look up")
-            elif not what.keys() & {"path", "git", "registry"}:
-                yield what.get("package", name)
 
 
 def _imported(root: Path, path: Path) -> Iterator[str]:
@@ -96,32 +63,39 @@ def _literal(text: str) -> str:
 
 
 def crates(root: Path) -> list[str]:
-    found = {name for path in _suites(root) for name in _dependencies(root, path)}
-    found |= {name for path in root.glob("tests/imports/*/package.blood") for name in _imported(root, path)}
+    found = {name for folder in ("tests/imports", "examples") for path in root.glob(f"{folder}/*/package.blood") if folder != "examples" or "Crate" in _text(root, str(path.relative_to(root)))
+             for name in _imported(root, path)}
     if not found:
-        raise SiteError("no suite uses a crate from crates.io, so the website has no list of crates")
+        raise SiteError("nothing in tests/imports/ or examples/ imports a crate, so the website has no list of crates")
     return sorted(found)
 
 
-def ported(root: Path) -> tuple[int, int, int]:
+def imported(root: Path) -> tuple[int, int, int]:
     """How many of the crates' own tests pass from Blood, of how many, and in how many crates."""
-    table = [[cell.strip() for cell in line.strip("|").split("|")] for line in _text(root, COVERAGE).partition("\n## ")[0].splitlines() if line.startswith("|")]
-    try:
-        head, _, *rows = table
-        tests, passing = head.index("Tests"), head.index("Pass")
-        counts = [(int(row[passing]), int(row[tests])) for row in rows]
-    except (ValueError, IndexError):
-        counts = []
-    if not counts:
-        raise SiteError(f"{COVERAGE}: it does not begin with a table that has `Tests` and `Pass` for each crate, as `just coverage` writes it")
-    return sum(one for one, _ in counts), sum(all_ for _, all_ in counts), len(counts)
+    stages = []
+    files = sorted(root.glob("tests/imports/*/ratchet.tests"))
+    for path in files:
+        name = str(path.relative_to(root))
+        for line in _text(root, name).splitlines():
+            if line and not line.startswith("#"):
+                stage = (line.split("\t") + [""])[1]
+                if stage not in ("missing", "fails", "passes"):
+                    raise SiteError(f"{name}: `{line}` has no stage that the website knows")
+                stages.append(stage)
+    if not stages:
+        raise SiteError("tests/imports/*/ratchet.tests: no crate that is imported has tests, and the website says how many pass")
+    return stages.count("passes"), len(stages), len(files)
 
 
 def release(root: Path) -> str:
-    """The tag of the release that the website links. It goes into addresses and into a shell."""
+    """The tag of the release that the website links: `RELEASE`, or that of release.toml. It goes into addresses and into a shell."""
+    if given := os.environ.get("RELEASE"):
+        if not re.fullmatch(TAG, given):
+            raise SiteError(f"RELEASE: `{given}` is no tag of a release")
+        return given
     found = _toml(root, root / RELEASE)
     tag = found.get("tag")
-    if found.keys() != {"tag"} or not isinstance(tag, str) or not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", tag):
+    if found.keys() != {"tag"} or not isinstance(tag, str) or not re.fullmatch(TAG, tag):
         raise SiteError(f'{RELEASE}: it has one key, the tag of a release, as `tag = "v0.0.28-rust.1"`')
     return tag
 
@@ -176,7 +150,7 @@ def write(root: Path) -> None:
     site = root / "landing_page"
     for name in OUT:
         (site / name).unlink(missing_ok=True)
-    names, (passing, all_, translated), tag, speeds = crates(root), ported(root), release(root), speed.made(root)
+    names, (passing, all_, translated), tag, speeds = crates(root), imported(root), release(root), speed.made(root)
     missing = not_yet(root)
     table, numbers = map_data.made(root / "features.toml")
     counts = {"crate_count": len(names), "tests_pass": passing, "tests_all": all_, "ported": translated}

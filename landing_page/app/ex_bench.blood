@@ -47,7 +47,6 @@ pub struct BenchState {
     pub t2: f32
     pub t3: f32
     pub phone: bool
-    pub muted: bool
     pub kawaii: bool
     pub visible: bool
     pub hidden: bool
@@ -107,7 +106,7 @@ pub fn bench_new(init: str) -> BenchState {
         v0: 0.0, v1: 0.0, v2: 0.0, v3: 0.0,
         t0: bench_target(tab, 0u64), t1: bench_target(tab, 1u64),
         t2: bench_target(tab, 2u64), t3: bench_target(tab, 3u64),
-        phone: false, muted: false, kawaii: false, visible: true, hidden: false,
+        phone: false, kawaii: false, visible: true, hidden: false,
         reduced: false, animating: false, raf_on: false,
         summoned: false, hold_spent: false, hold_cooldown: false, held_dir: 0i32,
         groove_active: false, tabbed: false, active_section: "bench",
@@ -258,11 +257,6 @@ pub fn bench_notify(mut s: BenchState, kind: u32, req_id: u32, payload: str, mut
         if bm.topic == "section_active" || bm.topic == "blood_section" {
             let id = bm.data.trim()
             if !id.is_empty() { s.active_section = id.clone() }
-            return false
-        }
-        if bm.topic == "mute" {
-            s.muted = bm.data == "1"
-            if s.muted { bench_stop_groove(mut s, mut cmds) }
             return false
         }
         if bm.topic == "kawaii" {
@@ -579,21 +573,7 @@ priv fn bench_key(mut s: BenchState, ke: web.KeyEvent, mut cmds: web.Cmds<BenchM
     if s.tabbed && !groove_on && ke.in_control { return false }
     cmds.prevent_default()
     if ke.repeat {
-        if false {
-            if !s.summoned && !s.hold_spent {
-                s.summoned = true
-                s.hold_spent = true
-                s.held_dir = dir
-                cmds.boot_island("requiem", if dir > 0i32 { "groove_start\n1" } else { "groove_start\n-1" })
-                // First OS repeat steps once immediately while Requiem boots (bloodGroove.ts).
-                return bench_route_step(mut s, dir, mut cmds)
-            } else if s.summoned && dir != s.held_dir {
-                s.held_dir = dir
-                cmds.broadcast("groove_dir", if dir > 0i32 { "1" } else { "-1" })
-            }
-            return false
-        }
-        // Under mute or reduced motion, cap held-arrow stepping at 95 ms.
+        // Cap held-arrow stepping at 95 ms.
         if s.hold_cooldown { return false }
         s.hold_cooldown = true
         cmds.timeout(BENCH_REQ_HOLD_CAP, BENCH_HOLD_CAP_MS)
@@ -648,7 +628,6 @@ priv fn bench_choose_dir(mut s: BenchState, next: u32, dir: i32, mut cmds: web.C
     s.t1 = bench_target(target, 1u64)
     s.t2 = bench_target(target, 2u64)
     s.t3 = bench_target(target, 3u64)
-    bench_click(s, mut cmds)
     s.tab_age = 0.0
     let reduced = s.reduced
     let _ = bench_mot_sync(mut s, dir, reduced)
@@ -661,11 +640,6 @@ priv fn bench_choose_dir(mut s: BenchState, next: u32, dir: i32, mut cmds: web.C
         bench_wake(mut s, mut cmds)
     }
     true
-}
-
-priv fn bench_click(s: BenchState, mut cmds: web.Cmds<BenchMsg>) {
-    if s.tab_gain <= 0.02 { return }
-    sfx_tab(s.tab_gain, s.kawaii, s.muted || s.reduced, mut cmds)
 }
 
 priv fn bench_wake(mut s: BenchState, mut cmds: web.Cmds<BenchMsg>) {

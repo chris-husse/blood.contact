@@ -1,6 +1,6 @@
 """The jobs of the pipeline, made from what the repository has: one line of JSON for the matrix of pull-request.yml.
 
-Run from the root, with the changed files on stdin, one a line: python3 -I .github/ci/jobs.py < /dev/null. An empty list is an error: nothing may be tested less in silence.
+Run from the root: python3 -I .github/ci/jobs.py. An empty list is an error: nothing may be tested less in silence.
 """
 import json
 import re
@@ -37,16 +37,9 @@ jobs = [("check", "just check")]
 jobs += [(f"verify: {part}", f"omc/bin/verify --part {part}") for part in parts]
 jobs += [(f"crate: {name}", f"just port {name}") for name in ports]
 jobs += [(f"crate: {name}", f"just import {name}") for name in imports]
-for name in examples:
-    # One whose commands download the release that the website links does so here: a tag without a release must not be merged.
-    script = Path("examples", name, "commands.sh")
-    release = "env RELEASE_TEST=1 " if script.is_file() and "RELEASE_TEST" in script.read_text() else ""
-    jobs.append((f"example: {name}", f"{release}just example {name}"))
+jobs += [(f"example: {name}", f"just example {name}") for name in examples]
 matrix = [{"name": name, "command": command} for name, command in jobs]
 # It also has packages of Ubuntu of its own, an X display with Mesa's software renderer, and leaves what it has built as an artifact.
 browser = {"packages": "xvfb libgl1-mesa-dri", "keeps": "landing_page/dist"}
 matrix.append({"name": "site", "command": "just site", **browser})
-if "landing_page/release.toml" in sys.stdin.read().splitlines():
-    # Merging this publishes the website.
-    matrix.append({"name": "release", "command": ".github/ci/release.sh", **browser})
 print(json.dumps(matrix))

@@ -2,7 +2,7 @@
 # compiler under test as `blood`. With RELEASE_TEST=1 it downloads $RELEASE first, and the rest runs with that one.
 if [[ ${RELEASE_TEST:-} == 1 ]]; then
     # site: install
-    curl -fsSL https://github.com/chris-husse-official/blood-rustc/releases/download/$RELEASE/install.sh | sh # site-part: url "https://github.com/chris-husse-official/blood-rustc/releases/download/$RELEASE/install.sh"
+    curl -fsSL https://github.com/chris-husse-official/blood.contact/releases/download/$RELEASE/install.sh | sh # site-part: url "https://github.com/chris-husse-official/blood.contact/releases/download/$RELEASE/install.sh"
     # site: end
     export PATH="$HOME/.blood-rust/bin:$PATH"
     # It has a std store of its own.

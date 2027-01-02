@@ -1,5 +1,5 @@
 /// Hero exhibit: exact blood-lang.org hero header with ink-field shader, corner bar,
-/// lockup, stamps, agent/terminal tabs, copy command and sound toggle.
+/// lockup, stamps, agent/terminal tabs and copy command.
 namespace bl_app
 
 priv const HERO_REQ_COPY_AGENT: u32 = 30u32
@@ -8,7 +8,6 @@ priv const HERO_REQ_STAR_RESIZE: u32 = 61u32
 priv const HERO_REQ_COPY_RECT: u32 = 62u32
 priv const HERO_REQ_COPY_TERM: u32 = 63u32
 priv const HERO_REQ_INK_RECT: u32 = 64u32
-priv const HERO_GROOVE_BPM_TEXT: str = "122"
 
 pub struct HeroState {
     pub w: f32
@@ -22,7 +21,6 @@ pub struct HeroState {
     pub copy_agent: CopyStamp
     pub copy_term: CopyStamp
     pub jump: JumpState
-    pub muted: bool
     pub visible: bool
     pub hidden: bool
     pub reduced: bool
@@ -60,7 +58,6 @@ pub enum HeroMsg {
     Tab(u32)
     CopyDown
     CopyCmd
-    ToggleMute
     StarEnter
     StarFocus
     StarMove
@@ -81,7 +78,6 @@ pub fn hero_new(init: str) -> HeroState {
         copy_agent: CopyStamp.new(),
         copy_term: CopyStamp.new(),
         jump: JumpState.new(),
-        muted: false,
         visible: true, hidden: false, reduced: false,
         kawaii: false, groove_on: false, groove_bpm: 0.0,
         groove_kick_flip: false, groove_beat_count: 0u32,
@@ -95,13 +91,6 @@ pub fn hero_new(init: str) -> HeroState {
 }
 
 pub fn hero_init(mut s: HeroState, mut cmds: web.Cmds<HeroMsg>) {
-    let a = web.AudioBuf.new()
-    a.set_master_gain(1.0)
-    a.set_muted(s.muted)
-    let ab = a.to_vec()
-    cmds.audio_bytes(ab.view_of())
-    sfx_load_core(mut cmds)
-    cmds.storage_get(31u32, "blood:sfx-muted")
     cmds.observe_resize(1u32, "#cv-hero-gl")
     cmds.observe_resize(HERO_REQ_STAR_RESIZE, "#cv-star")
     cmds.observe_visible(2u32, "#top")
@@ -154,7 +143,6 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
                 let kick = if on_drop { HERO_INK_DROP_KICK } else { HERO_INK_HERO_KICK }
                 let clk = s.time
                 hero_ink_press(mut s.ink, px, py, lx, ly, strength, kick, clk)
-                if on_drop { sfx_ui(SFX_DROP, s.kawaii, s.muted, mut cmds) }
                 s.stir = 1.0
                 hero_wake(mut s, mut cmds)
             }
@@ -176,24 +164,7 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
             }
             cmds.broadcast("hero_copy", "1")
             if !s.reduced {
-                sfx_ui(SFX_COPY, s.kawaii, s.muted, mut cmds)
                 cmds.measure_all(HERO_REQ_COPY_RECT, "#cv-hero-gl, #top .ink-scene[aria-hidden=\"false\"] .bs-copy")
-            }
-            changed = true
-        }
-        .ToggleMute => {
-            s.muted = !s.muted
-            let a = web.AudioBuf.new()
-            a.unlock()
-            a.set_muted(s.muted)
-            let ab = a.to_vec()
-            cmds.audio_bytes(ab.view_of())
-            cmds.storage_set("blood:sfx-muted", if s.muted { "1" } else { "0" })
-            cmds.broadcast_sticky("mute", if s.muted { "1" } else { "0" })
-            if !s.muted && !s.reduced { sfx_ui(SFX_TICK, s.kawaii, false, mut cmds) }
-            if s.muted {
-                cmds.broadcast("groove_stop", "1")
-                hero_groove_clear(mut s, mut cmds)
             }
             changed = true
         }
@@ -231,7 +202,6 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
         .StarClick => {
             let reduced = s.reduced
             hero_star_click(mut s.star, reduced)
-            if !reduced { sfx_ui(SFX_STAR, s.kawaii, s.muted, mut cmds) }
             hero_wake(mut s, mut cmds)
         }
     }
@@ -244,7 +214,6 @@ priv fn hero_select_tab(mut s: HeroState, next: u32, mut cmds: web.Cmds<HeroMsg>
     let reduced = s.reduced
     let _ = s.spot.select(next, reduced)
     let _ = s.pages.set(next, reduced)
-    if !reduced { sfx_tab(1.0, s.kawaii, s.muted, mut cmds) }
     hero_wake(mut s, mut cmds)
     true
 }
@@ -408,29 +377,8 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         }
         return false
     }
-    if kind == web.HOST_STORAGE.to_u32() {
-        if req_id == 31u32 && payload.trim() == "1" && !s.muted {
-            s.muted = true
-            let a = web.AudioBuf.new()
-            a.set_muted(true)
-            let ab = a.to_vec()
-            cmds.audio_bytes(ab.view_of())
-            cmds.broadcast_sticky("mute", "1")
-            return true
-        }
-        return false
-    }
     if kind == web.HOST_CUSTOM.to_u32() {
         let bm = web.BroadcastMsg.parse(payload)
-        if bm.topic == "mute" {
-            let next = bm.data == "1"
-            if next != s.muted {
-                s.muted = next
-                if next { hero_groove_clear(mut s, mut cmds) }
-                return true
-            }
-            return false
-        }
         if bm.topic == "kawaii" {
             let on = bm.data == "1"
             if on != s.kawaii {
@@ -597,7 +545,6 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
         v.on_pointer_down(.Down)
         v.on_pointer_leave(.Leave)
         hero_ink_field(mut v)
-        hero_corner(s, mut v)
         hero_lockup(s, mut v)
         v.h1 { v =>
             v.class("bs-sr-only")
@@ -623,57 +570,21 @@ priv fn hero_ink_field(mut v: web.View<HeroMsg>) {
     }
 }
 
-priv fn hero_corner(s: HeroState, mut v: web.View<HeroMsg>) {
-    v.div { v =>
-        v.class("bs-corner")
-        v.button { v =>
-            v.type_attr("button")
-            v.class("bs-corner-btn")
-            if s.muted { v.attr("data-muted", "") }
-            v.attr("aria-label", if s.muted { "Unmute sound effects" } else { "Mute sound effects" })
-            v.attr("aria-pressed", if s.muted { "false" } else { "true" })
-            v.attr("title", if s.muted { "Sound off (click to enable)" } else { "Sound on (click to mute)" })
-            v.on_click(.ToggleMute)
-            v.svg_el("svg", { v =>
-                v.attr("viewBox", "0 0 16 16")
-                v.attr("width", "15")
-                v.attr("height", "15")
-                v.attr("fill", "none")
-                v.attr("stroke", "currentColor")
-                v.attr("stroke-width", "1.35")
-                v.attr("stroke-linecap", "round")
-                v.attr("stroke-linejoin", "round")
-                v.attr("aria-hidden", "true")
-                v.svg_path("M2.5 6.2h2.6L8.5 3.4v9.2L5.1 9.8H2.5z")
-                if s.muted {
-                    v.svg_path("M11 6.2l3 3.6M14 6.2l-3 3.6")
-                } else {
-                    v.svg_path("M10.8 5.9a2.8 2.8 0 0 1 0 4.2")
-                    v.svg_path("M12.7 4.2a5.2 5.2 0 0 1 0 7.6")
-                }
-            })
-        }
-        v.span { v =>
-            v.class("bs-corner-groove")
-            v.attr("aria-hidden", "true")
-            v.text(HERO_GROOVE_BPM_TEXT)
-        }
-    }
-}
-
 priv fn hero_lockup(s: HeroState, mut v: web.View<HeroMsg>) {
     v.div { v =>
         v.class("bs-lockup")
         v.id("bs-hero-wordmark")
         if s.kawaii { v.attr("data-hemo-hidden", "1") }
-        let lstyle: str = if s.kawaii { "--bs-lockup-caps:7.81;visibility:hidden" } else { "--bs-lockup-caps:7.81" }
+        let lstyle: str = if s.kawaii { "--bs-lockup-caps:8.2;visibility:hidden" } else { "--bs-lockup-caps:8.2" }
         v.style_attr(lstyle)
         v.svg_el("svg", { v =>
             v.class("bs-lockup-drop")
-            v.attr("viewBox", "354 297.48 316 450.54")
+            v.attr("viewBox", "2 3 59.75 55")
             v.attr("fill", "currentColor")
             v.attr("aria-hidden", "true")
-            v.svg_path("M 494.75 307.36 A 20 20 0 0 1 529.25 307.36 L 648.24 510 A 158 158 0 1 1 375.76 510 Z")
+            // The two drops of public/favicon.svg: a white one behind the red one.
+            v.svg_el("path") { v => v.attr("d", "M43 7C49 18 60 27 60 39a17 17 0 0 1-34 0C26 27 37 18 43 7Z"); v.attr("fill", "none"); v.attr("stroke", "#f2eee8"); v.attr("stroke-width", "3.5") }
+            v.svg_path("M21 3C28 15 40 26 40 39a19 19 0 0 1-38 0C2 26 14 15 21 3Z")
         })
         v.span { v =>
             v.class("bs-lockup-mark")
@@ -712,7 +623,7 @@ priv fn hero_lead(mut v: web.View<HeroMsg>) {
     v.p { v =>
         v.class("bs-hero-lead")
         v.text("use ")
-        v.a("#live") { v => v.class("bs-stamp"); v.text("Rust crates") }
+        v.a("#import") { v => v.class("bs-stamp"); v.text("Rust crates") }
         v.text(" as if they were packages of Blood.")
         v.br()
         v.a("#types") { v => v.class("bs-stamp"); v.text("Rust types") }
@@ -722,7 +633,7 @@ priv fn hero_lead(mut v: web.View<HeroMsg>) {
         v.br()
         v.text("a small call costs ")
         v.a("#bench") { v => v.class("bs-stamp"); v.text("a few ns more than in Rust") }
-        v.text(". no glue on the Blood side.")
+        v.text(". you write no glue.")
     }
 }
 
@@ -829,7 +740,7 @@ priv fn hero_install_line(command: str, url: str, mut v: web.View<HeroMsg>) {
         v.text(before[0u64..before.len() - url.len()].clone())
         v.span { v =>
             v.class("start-url")
-            for end in ["github.com/", "blood-rustc/", "download/", "/"] {
+            for end in ["github.com/", "blood.contact/", "download/", "/"] {
                 let (part, after) = code_cut(rest, end)
                 v.text(part)
                 v.wbr()
@@ -845,7 +756,7 @@ priv fn hero_actions(_s: HeroState, mut v: web.View<HeroMsg>) {
     v.div { v =>
         v.class("start-actions")
         v.a("feature-map.html") { v => v.class("start-discord"); v.text("the feature map") }
-        for (label, url) in [("archives ", "https://github.com/chris-husse-official/blood-rustc/releases/tag/${RELEASE}"), ("the Blood language ", "https://blood-lang.org/")] {
+        for (label, url) in [("archives ", "https://github.com/chris-husse-official/blood.contact/releases/tag/${RELEASE}"), ("the Blood language ", "https://blood-lang.org/")] {
             v.a(url) { v => v.class("start-discord"); v.text(label); hero_out_arrow(mut v) }
         }
     }
@@ -871,7 +782,8 @@ pub fn hero_drop_pos(s: HeroState) -> (f32, f32) {
     let content_w = std.f32.min(w - 2.0 * g, 1200.0)
     let content_x = (w - content_w) * 0.5
     let cap = std.f32.min(48.0, content_w / 3.695)
-    let drop_w = cap * 316.0 / 450.54
+    // The red drop, without the white one behind it.
+    let drop_w = cap * 38.0 / 55.0
     let dx = content_x + drop_w * 0.5
     let pad_top = std.f32.min(120.0, std.f32.max(56.0, w * 0.07))
     let dy = 160.0 + pad_top + cap * 0.62

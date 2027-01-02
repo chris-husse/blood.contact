@@ -215,7 +215,7 @@ class Examples(unittest.TestCase):
         self.assertEqual(sorted(listed), folders)
         ran = subprocess.run(["python3", "-I", ".github/ci/jobs.py"], cwd=ROOT, check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         jobs = [(job["name"], job["command"]) for job in json.loads(ran.stdout) if "example" in job["name"] + job["command"]]
-        self.assertEqual(sorted(jobs), [(f"example: {name}", f"{'env RELEASE_TEST=1 ' if name == 'start' else ''}just example {name}") for name in folders])
+        self.assertEqual(sorted(jobs), [(f"example: {name}", f"just example {name}") for name in folders])
 
     def test_other_names_have_no_job(self):
         self.assertEqual(self.ran("python3", "-I", ".github/ci/jobs.py").returncode, 0)
@@ -255,15 +255,6 @@ class Examples(unittest.TestCase):
         new, tag = self.log.read_text().splitlines()[-2:]
         self.assertRegex(new, "^blood new /")
         self.assertEqual(tag, "v1.2.3-rust.4")
-
-    def test_its_commands_with_the_release(self):
-        """First with the compiler under test, and then, in a new home directory, with the download."""
-        self.file("examples/one/commands.sh", 'echo "release:${RELEASE_TEST:-} $(ls -A "$HOME" | wc -l)" >> "$LOG"; echo > "$HOME/a"; [[ ${RELEASE_TEST:-} != "$FAILS" ]]\n')
-        for test, runs in [({}, ["release: 0"]), ({"RELEASE_TEST": "1"}, ["release: 0", "release:1 0"])]:
-            ran = self.ran("just", "example", "one", FAILS="no", **test)
-            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertEqual([line for line in self.log.read_text().splitlines() if line.startswith("release:")], runs)
-        self.refused("commands.sh with the release v1.2.3-rust.4", FAILS="1", RELEASE_TEST="1")
 
     def test_an_example_as_blood_new_makes_it(self):
         """Its sources are beside package.blood. What is refused does not count."""
@@ -380,7 +371,7 @@ class Lists(unittest.TestCase):
         self.assertEqual(whole, shard)
 
     def test_the_page_names_no_release_itself(self):
-        """The tag is in landing_page/release.toml, and nowhere else."""
+        """The workflow `release` gives it its tag."""
         made = {"code_data.blood", "facts_data.blood", "map_data.blood", "speed_data.blood"}
         for path in [path for folder in ["app", "builder"] for path in (ROOT / "landing_page" / folder).glob("*.blood") if path.name not in made]:
             self.assertNotRegex(path.read_text(), r"v\d+\.\d+\.\d+-", path.name)

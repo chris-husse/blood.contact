@@ -32,7 +32,7 @@ PLAIN = "target/code.json"
 TESTED = re.compile(r"""
     (?:examples/[^/]+|rust) / (?: src/.+\.blood | bridge/src/.+\.rs | refused/src/[^/]+\.blood )
   | examples/[^/]+ / (?: expected/.+ | commands\.sh | package\.blood )
-  | examples/start/install\.ps1  # the job `install on Windows` of pull-request.yml
+  | examples/start/install\.ps1  # the job `install` of release.yml
 """, re.X)
 
 

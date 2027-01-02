@@ -1394,7 +1394,7 @@ a.bs-lockup:hover, a.bs-lockup:focus-visible { color: #f23652 !important; }
 .bs-lockup svg { display: block; flex: none; width: auto; overflow: visible; }
 .bs-lockup-drop {
   height: var(--bs-cap);
-  aspect-ratio: 316 / 450.54;
+  aspect-ratio: 59.75 / 55;
   margin: 0 calc(var(--bs-cap) * 0.2) 0 0;
 }
 /* Printed from one plate: the drop's edge and the type's wobble a pixel under the same filter. */

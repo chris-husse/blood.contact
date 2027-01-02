@@ -51,14 +51,14 @@ class Case(unittest.TestCase):
 
 
 class Jobs(Case):
-    def jobs(self, ports="lru\nweb\n", parts="kinds 0/8\nwasm\n", changed=""):
+    def jobs(self, ports="lru\nweb\n", parts="kinds 0/8\nwasm\n"):
         self.file("path/just", f"#!/bin/sh\ncase $* in ports) printf '{ports}' ;; examples) ls examples ;; _tested*) ;; *) exit 1 ;; esac\n")
         self.file("repo/examples/one/src/main.blood", 'test "a" {}\n')
         self.file("repo/omc/bin/verify", f"#!/bin/sh\n[ \"$*\" = --list ] && printf '{parts}'\n")
-        return self.run_in(self.repo, "python3", "-I", CI / "jobs.py", input=changed)
+        return self.run_in(self.repo, "python3", "-I", CI / "jobs.py")
 
     def test_jobs_of_this_repository(self):
-        ran = self.run_in(ROOT, "python3", "-I", CI / "jobs.py", input="")
+        ran = self.run_in(ROOT, "python3", "-I", CI / "jobs.py")
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(len(ran.stdout.splitlines()), 1)
         jobs = json.loads(ran.stdout)
@@ -71,9 +71,7 @@ class Jobs(Case):
         want += [(f"verify: {part}", f"omc/bin/verify --part {part}") for part in parts]
         want += [(f"crate: {name}", f"just port {name}") for name in ports]
         want += [(f"crate: {name}", f"just import {name}") for name in imports]
-        want += [(f"example: {name}", f"just example {name}") for name in examples if name != "start"]
-        # This one installs the release that the website links, by the command on the page.
-        want += [("example: start", "env RELEASE_TEST=1 just example start")]
+        want += [(f"example: {name}", f"just example {name}") for name in examples]
         want += [("site", "just site")]
         self.assertEqual(sorted((job["name"], job["command"]) for job in jobs), sorted(want))
         # Only the website is kept, and only its job has packages of its own.
@@ -84,68 +82,91 @@ class Jobs(Case):
         # A matrix has no more.
         self.assertLess(len(jobs), 256)
 
-    def test_another_release_has_its_job(self):
-        """And only then, as between two releases blood-fork/ is ahead of the one that is linked."""
-        names = lambda changed: [job["name"] for job in json.loads(self.jobs(changed=changed).stdout)]
-        self.assertIn("release", names("a\nlanding_page/release.toml\n"))
-        self.assertNotIn("release", names("landing_page/release.toml.md\nb/landing_page/release.toml\n"))
-
     def test_what_publishes(self):
-        text = (ROOT / ".github/workflows/pages.yml").read_text()
-        self.assertEqual(re.search(r"(?ms)^on:\n(.*?)^\S", text)[1], "  push:\n    branches: [main]\n    paths: [landing_page/release.toml]\n  workflow_dispatch:\n")
-        self.assertIn(".github/ci/run.sh .github/ci/release.sh", scripts(text))
-        self.assertIn("    needs: build\n", text.split("\n  publish:\n")[1])
+        """Nothing before the approval, nothing of a pull request, and only what has passed its test."""
+        text = (ROOT / ".github/workflows/release.yml").read_text()
+        jobs = dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  \S|\Z)", text.split("\njobs:\n")[1]))
+        self.assertEqual(re.search(r"(?m)^  push:\n(.*)\n", text)[1], "    branches: [main]")
+        self.assertIn("    needs: [plan, linux-x86_64, windows-x86_64, rust-tools]\n", jobs["test"])
+        self.assertIn(".github/ci/run.sh .github/ci/release.sh logs/release", scripts(jobs["test"]))
+        self.assertIn("    needs: [plan, test]\n    if: github.event_name == 'push'\n", jobs["approve"])
+        self.assertIn("    environment: release\n", jobs["approve"])
+        for name, needs in [("publish", "approve"), ("install", "publish"), ("site", "install")]:
+            self.assertIn(f"    needs: [plan, {needs}]\n", jobs[name])
+            self.assertNotIn("    if: a", jobs[name])
+        self.assertLess(jobs["publish"].index("may-publish.sh"), jobs["publish"].index("gh release create"))
+        self.assertEqual({name for name, job in jobs.items() if ": write" in job}, {"publish", "site"})
+        self.assertEqual({name for name, job in jobs.items() if "gh release" in job or "deploy-pages" in job}, {"publish", "site"})
 
-    def test_release_of_another_commit(self):
-        """It stops before it installs anything."""
-        fork = self.root / "fork"
-        fork.mkdir()
-        self.file("fork/a", "1")
-        self.commit(fork)
-        self.git(fork, "tag", "v1")
-        self.git(fork, "tag", "-a", "v2", "-m", "said")
-        at = self.git(fork, "rev-parse", "HEAD")
-        self.file("repo/.github/ci/release.sh", (CI / "release.sh").read_text())
-        self.file("repo/.gitmodules", f'[submodule "blood-fork"]\n\tpath = blood-fork\n\turl = {fork}\n')
-        self.file("repo/landing_page/tools/facts.py", "print(open('landing_page/tag').read())")
-        self.file("repo/examples/start/commands.sh", "echo installs $RELEASE; exit 7")
-        self.file("repo/landing_page/tag", "v1")
-        self.commit(self.repo)
-        for commit, tag, want in [(at, "v1", 7), (at, "v2", 7), ("1" * 40, "v1", 1), (at, "v3", 1)]:
-            with self.subTest(tag=tag, commit=commit):
-                self.file("repo/landing_page/tag", tag)
-                self.git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{commit},blood-fork")
-                self.git(self.repo, "commit", "-qm", "moved", "--allow-empty")
-                ran = self.run_in(self.repo, "bash", ".github/ci/release.sh")
-                self.assertEqual(ran.returncode, want, ran.stderr)
-                self.assertEqual("installs" in ran.stdout, want == 7)
-                if want == 1:
-                    self.assertIn("v3 was made from no commit" if tag == "v3" else f"v1 was made from {at}, and blood-fork/ is at {commit}", ran.stderr)
+    def may_publish(self, reviewers="1", last="v1.2.3-rust.3", now="ahead", green="success"):
+        self.file("path/gh", f"""#!/bin/sh
+case $2 in
+    */environments/release) echo {reviewers} ;;
+    */releases*) echo {last} ;;
+    */compare/{last}...new) echo {now} ;;
+    */check-runs*) if [ -e "$HOME" ]; then echo {green}; fi; mkdir -p "$HOME" ;;
+    *) exit 1 ;;
+esac
+""")
+        self.env |= {"GITHUB_REPOSITORY": "a/b", "GITHUB_SHA": "new", "WAIT": "0"}
+        return self.run_in(self.root, ROOT / ".github/release/may-publish.sh")
+
+    def test_what_may_be_published(self):
+        """It waits for `all green`, which has no result at first."""
+        ran = self.may_publish()
+        self.assertEqual((ran.returncode, ran.stdout), (0, "waiting for `all green`\n"), ran.stderr)
+        self.assertEqual(self.may_publish(last="").returncode, 0)
+        for more, says in [({"reviewers": "0"}, "nobody has to approve"), ({"now": "behind"}, "is not newer"), ({"now": "identical"}, "is not newer"), ({"green": "failure"}, "is: failure")]:
+            with self.subTest(more):
+                ran = self.may_publish(**more)
+                self.assertEqual(ran.returncode, 1)
+                self.assertIn(says, ran.stderr)
+
+    def test_pack(self):
+        for name in ["pack.sh", "install.sh", "install.ps1", "notes.md"]:
+            self.file(f"repo/.github/release/{name}", (ROOT / ".github/release" / name).read_text())
+        for name in ["sh", "ps1"]:
+            self.file(f"repo/blood-fork/tools/install/install.{name}", "blood's own")
+        made = ["blood-1.2.3-linux-x86_64.tar.gz", "blood-1.2.3-windows-x86_64.zip", "rust-tools-linux-x86_64.tar.gz"]
+        for name in made:
+            self.file(f"dist/{name}", name)
+        pack = lambda tag: self.run_in(self.repo, ".github/release/pack.sh", tag, self.root / "dist")
+        # A second time it gives the same.
+        for _ in range(2):
+            self.assertEqual(pack("v1.2.3-rust.4").returncode, 0)
+            files = {path.name: path.read_text() for path in (self.root / "dist").iterdir()}
+            self.assertEqual(set(files), {*made, "install.sh", "install.ps1", "notes.md", "blood-install.sh", "blood-install.ps1", "SHA256SUMS.txt"})
+            self.assertEqual({line.split()[1] for line in files["SHA256SUMS.txt"].splitlines()}, set(files) - {"SHA256SUMS.txt"})
+        self.assertIn("tag=v1.2.3-rust.4\n", files["install.sh"])
+        self.assertIn("$tag = 'v1.2.3-rust.4'\n", files["install.ps1"])
+        self.assertNotRegex(files["install.sh"] + files["install.ps1"] + files["notes.md"], "@[A-Z]+@")
+        self.assertEqual(pack("v1.2.3").returncode, 1)
+        self.assertEqual(pack("v1.2.4-rust.4").returncode, 1)
+        (self.root / "dist" / made[2]).unlink()
+        self.assertIn("there is no rust-tools", pack("v1.2.3-rust.4").stderr)
 
     def test_release_is_what_all_is_tested_with(self):
-        fork = self.root / "fork"
-        fork.mkdir()
-        self.file("fork/a", "1")
-        self.commit(fork)
-        self.git(fork, "tag", "v1")
+        """By the command on the page, whose files come from the folder, as nothing is published yet."""
+        address = "https://github.com/chris-husse-official/blood.contact/releases/download/v1/install.sh"
+        self.assertIn(address.replace("/v1/", "/$RELEASE/"), (ROOT / "examples/start/commands.sh").read_text())
         self.file("repo/.github/ci/release.sh", (CI / "release.sh").read_text())
-        self.file("repo/.gitmodules", f'[submodule "blood-fork"]\n\tpath = blood-fork\n\turl = {fork}\n')
-        self.file("repo/landing_page/tools/facts.py", "print('v1')")
-        self.file("repo/examples/start/commands.sh", 'at=$HOME/.blood-rust; mkdir -p "$at/bin" "$at/v1/default/std-store"; [[ -n ${NO_STORE:-} ]] || touch "$at/v1/default/std-store/sysroot.k2"; '
-                  'printf "#!/bin/sh\\necho the release\\n" > "$at/bin/blood"; chmod +x "$at/bin/blood"\n')
-        self.file("path/just", '#!/usr/bin/env bash\nif [[ $1 == examples ]]; then echo one; echo two; exit; fi\necho "$* with $("$BLOOD_COMPILER")"; [[ -e $BLOOD_STD_STORE/sysroot.k2 && "$*" != "$FAILS" ]]\n')
+        self.file("repo/examples/start/commands.sh", f"curl -fsSL --proto '=https' {address} | sh\n")
+        self.file("repo/examples/crates/expected/main.txt", "a word\n")
+        self.file("dist/install.sh", 'at=$HOME/.blood-rust; mkdir -p "$at/bin" "$at/v1/default/std-store"; [ -n "${NO_STORE:-}" ] || touch "$at/v1/default/std-store/sysroot.k2"\n'
+                  'printf \'#!/bin/sh\\n[ "$1" = run ] || { echo the release; exit; }\\n[ -z "$BLOOD_RUST_TOOLS$BLOOD_STD_STORE" ] && echo "$SAYS"\\n\' > "$at/bin/blood"; chmod +x "$at/bin/blood"\n')
+        self.file("path/just", '#!/usr/bin/env bash\nif [[ $1 == examples ]]; then echo one; echo two; exit; fi\necho "$* with $("$BLOOD_COMPILER")"; [[ -e $BLOOD_STD_STORE/sysroot.k2 && $BLOOD_RUST_TOOLS == */v1/default && "$*" != "$FAILS" ]]\n')
         self.commit(self.repo)
-        self.git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{self.git(fork, 'rev-parse', 'HEAD')},blood-fork")
-        self.git(self.repo, "commit", "-qm", "moved")
         # What the action `setup` has set.
-        self.env |= {"BLOOD_COMPILER": "/bin/false", "BLOOD_STD_STORE": "/nowhere", "FAILS": ""}
-        ran = self.run_in(self.repo, "bash", ".github/ci/release.sh")
-        self.assertEqual((ran.returncode, ran.stdout.splitlines()), (0, ["the release", "example one with the release", "example two with the release", "site with the release", "release: v1 has passed"]), ran.stderr)
-        for fails in ["example one", "site"]:
-            self.env["FAILS"] = fails
-            self.assertNotEqual(self.run_in(self.repo, "bash", ".github/ci/release.sh").returncode, 0)
-        self.env |= {"FAILS": "", "NO_STORE": "1"}
-        self.assertEqual(self.run_in(self.repo, "bash", ".github/ci/release.sh").returncode, 1)
+        self.env |= {"BLOOD_COMPILER": "/bin/false", "BLOOD_STD_STORE": "/nowhere", "BLOOD_RUST_TOOLS": "/nowhere", "FAILS": "", "SAYS": "a word", "RELEASE": "v1"}
+        run = lambda: self.run_in(self.repo, "bash", ".github/ci/release.sh", self.root / "dist")
+        ran = run()
+        self.assertEqual((ran.returncode, ran.stdout.splitlines()), (0, ["release: a crate works", "example one with the release", "example two with the release", "site with the release", "release: v1 has passed"]), ran.stderr)
+        for more in [{"FAILS": "example one"}, {"FAILS": "site"}, {"SAYS": "another"}, {"NO_STORE": "1"}, {"RELEASE": ""}]:
+            with self.subTest(more):
+                before = self.env
+                self.env = before | more
+                self.assertNotEqual(run().returncode, 0)
+                self.env = before
 
     def test_no_crates_is_an_error(self):
         ran = self.jobs(ports="")
@@ -155,7 +176,7 @@ class Jobs(Case):
     def test_no_examples_is_an_error(self):
         self.jobs()
         shutil.rmtree(self.repo / "examples/one")
-        ran = self.run_in(self.repo, "python3", "-I", CI / "jobs.py", input="")
+        ran = self.run_in(self.repo, "python3", "-I", CI / "jobs.py")
         self.assertEqual((ran.returncode, ran.stdout), (1, ""))
         self.assertIn("`just examples` lists nothing", ran.stderr)
 
